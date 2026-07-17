@@ -1,0 +1,516 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Tile Hop - قفزة البلاطات</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color: transparent; user-select:none; }
+  html, body { width:100%; height:100%; overflow:hidden; background:#0a0a12; font-family: 'Segoe UI', Tahoma, Arial, sans-serif; }
+  #gameCanvas { display:block; width:100%; height:100%; touch-action:none; }
+
+  #ui {
+    position:fixed; top:0; left:0; width:100%; height:100%;
+    pointer-events:none; z-index:10;
+  }
+
+  #score {
+    position:absolute; top:22px; left:50%; transform:translateX(-50%);
+    font-size:42px; font-weight:800; color:#fff;
+    text-shadow: 0 2px 12px rgba(0,0,0,0.5);
+    letter-spacing:1px;
+  }
+
+  #best {
+    position:absolute; top:78px; left:50%; transform:translateX(-50%);
+    font-size:15px; font-weight:600; color:rgba(255,255,255,0.65);
+    letter-spacing:2px; text-transform:uppercase;
+  }
+
+  .overlay {
+    position:absolute; top:0; left:0; width:100%; height:100%;
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    background: radial-gradient(ellipse at center, rgba(10,10,20,0.55) 0%, rgba(5,5,15,0.85) 100%);
+    pointer-events:all;
+    transition: opacity 0.3s ease;
+  }
+
+  .hidden { display:none; }
+
+  .title {
+    font-size:52px; font-weight:900; color:#fff;
+    letter-spacing:2px; margin-bottom:6px;
+    text-shadow: 0 4px 20px rgba(0,0,0,0.6);
+    background: linear-gradient(135deg, #ff6b9d, #a78bfa, #60d3ff);
+    -webkit-background-clip:text; background-clip:text; color:transparent;
+  }
+
+  .subtitle {
+    font-size:15px; color:rgba(255,255,255,0.6); margin-bottom:34px;
+    letter-spacing:1px;
+  }
+
+  .btn {
+    padding:16px 48px; font-size:19px; font-weight:700; color:#0a0a12;
+    background:#fff; border:none; border-radius:50px; cursor:pointer;
+    box-shadow: 0 8px 24px rgba(255,255,255,0.15), 0 2px 8px rgba(0,0,0,0.3);
+    pointer-events:all; transition: transform 0.15s ease;
+    letter-spacing:0.5px;
+  }
+  .btn:active { transform: scale(0.94); }
+
+  .hint {
+    margin-top:26px; font-size:13.5px; color:rgba(255,255,255,0.45);
+    display:flex; align-items:center; gap:8px;
+  }
+
+  .gameover-score {
+    font-size:64px; font-weight:900; color:#fff; margin: 6px 0 2px 0;
+  }
+  .gameover-label {
+    font-size:14px; color:rgba(255,255,255,0.5); letter-spacing:2px; text-transform:uppercase; margin-bottom:28px;
+  }
+  .new-best {
+    font-size:13px; color:#ffd166; font-weight:700; letter-spacing:1px;
+    margin-top:-20px; margin-bottom:26px;
+  }
+
+  #touchZones {
+    position:absolute; top:0; left:0; width:100%; height:100%;
+    display:flex; pointer-events:all; z-index:5;
+  }
+  #touchZones div { flex:1; }
+
+  #arrowControls {
+    position:absolute; bottom:34px; left:50%; transform:translateX(-50%);
+    display:flex; justify-content:center; gap:22px;
+    pointer-events:none; z-index:20;
+  }
+  .arrowBtn {
+    width:66px; height:66px; border-radius:50%;
+    background:rgba(255,255,255,0.12);
+    border:2px solid rgba(255,255,255,0.35);
+    backdrop-filter: blur(6px);
+    display:flex; align-items:center; justify-content:center;
+    pointer-events:all; cursor:pointer;
+    transition: transform 0.1s ease, background 0.15s ease;
+  }
+  .arrowBtn:active { transform: scale(0.88); background:rgba(255,255,255,0.28); }
+  .arrowBtn svg { width:28px; height:28px; fill:#fff; }
+</style>
+</head>
+<body>
+
+<canvas id="gameCanvas"></canvas>
+<div id="touchZones">
+  <div id="zoneLeft"></div>
+  <div id="zoneRight"></div>
+</div>
+
+<div id="arrowControls">
+  <div class="arrowBtn" id="arrowLeft">
+    <svg viewBox="0 0 24 24"><path d="M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg>
+  </div>
+  <div class="arrowBtn" id="arrowRight">
+    <svg viewBox="0 0 24 24"><path d="M8.59 16.59L10 18l6-6-6-6-1.41 1.41L13.17 12z"/></svg>
+  </div>
+</div>
+
+<div id="ui">
+  <div id="score">0</div>
+  <div id="best">أفضل نتيجة: 0</div>
+
+  <div class="overlay" id="startScreen">
+    <div class="title">TILE HOP</div>
+    <div class="subtitle">اقفز على البلاطات بالإيقاع الصحيح</div>
+    <button class="btn" id="startBtn">ابدأ اللعب</button>
+    <div class="hint">استخدم أسهم لوحة المفاتيح، أو الأزرار الدائرية أسفل الشاشة</div>
+  </div>
+
+  <div class="overlay hidden" id="overScreen">
+    <div class="gameover-label">النتيجة النهائية</div>
+    <div class="gameover-score" id="finalScore">0</div>
+    <div class="new-best hidden" id="newBestTag">🏆 رقم قياسي جديد!</div>
+    <button class="btn" id="retryBtn">إعادة المحاولة</button>
+  </div>
+</div>
+
+<script>
+(function(){
+  const canvas = document.getElementById('gameCanvas');
+  const ctx = canvas.getContext('2d');
+  let W, H, DPR;
+
+  function resize(){
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * DPR;
+    canvas.height = H * DPR;
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+    ctx.setTransform(DPR,0,0,DPR,0,0);
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  // ---------- Audio (Web Audio API, no external files) ----------
+  let audioCtx = null;
+  function ensureAudio(){
+    if (!audioCtx) {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    }
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+  }
+  function playBounce(pitch){
+    if (!audioCtx) return;
+    const t = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(pitch, t);
+    osc.frequency.exponentialRampToValueAtTime(pitch * 1.5, t + 0.08);
+    gain.gain.setValueAtTime(0.18, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+    osc.connect(gain); gain.connect(audioCtx.destination);
+    osc.start(t); osc.stop(t + 0.2);
+  }
+  function playFail(){
+    if (!audioCtx) return;
+    const t = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(220, t);
+    osc.frequency.exponentialRampToValueAtTime(60, t + 0.4);
+    gain.gain.setValueAtTime(0.2, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.45);
+    osc.connect(gain); gain.connect(audioCtx.destination);
+    osc.start(t); osc.stop(t + 0.5);
+  }
+
+  // ---------- Game constants ----------
+  const LANE_COUNT = 3;
+  const TILE_DEPTH = 130;      // visual length of a tile along path
+  const TILE_WIDTH = 210;      // width of a tile (before perspective)
+  const PATH_SPEED_BASE = 6.0; // forward scroll speed
+  const GRAVITY = 0.85;
+  const JUMP_VELOCITY = -15;
+  const BOUNCE_INTERVAL = 46;  // frames between forced bounces
+
+  let state = 'start'; // start | playing | gameover
+  let score = 0;
+  let best = parseInt(localStorage.getItem('tileHopBest') || '0', 10) || 0;
+  document.getElementById('best').textContent = 'أفضل نتيجة: ' + best;
+
+  let hue = 260; // color theme rotates with progress
+  let tiles = [];
+  let path = []; // sequence of lane offsets defining the track direction
+  let camZ = 0;  // camera / world scroll progress
+  let speed = PATH_SPEED_BASE;
+
+  let ball = {
+    lane: 0,        // current lane index within path (fractional for smoothing)
+    targetLane: 0,
+    z: 0,           // position along path (matches camZ conceptually)
+    y: 0,           // vertical bounce offset
+    vy: 0,
+    bounceTimer: 0,
+    scale: 1,
+    trail: []
+  };
+
+  let shakeT = 0;
+  let flashT = 0;
+
+  function resetGame(){
+    score = 0;
+    hue = 260;
+    speed = PATH_SPEED_BASE;
+    camZ = 0;
+    shakeT = 0; flashT = 0;
+    tiles = [];
+    ball.lane = 0; ball.targetLane = 0; ball.y = 0; ball.vy = 0; ball.bounceTimer = 0; ball.trail = [];
+    // generate initial straight tiles then start turning
+    let curLane = 0;
+    for (let i = 0; i < 16; i++){
+      if (i > 4 && Math.random() < 0.42) {
+        curLane += (Math.random() < 0.5 ? -1 : 1);
+        curLane = Math.max(-1, Math.min(1, curLane));
+      }
+      tiles.push({ index: i, lane: curLane, hit:false });
+    }
+    document.getElementById('score').textContent = '0';
+  }
+
+  function addTile(){
+    const last = tiles[tiles.length - 1];
+    let lane = last.lane;
+    // occasionally shift lane, but keep within [-1,1] (3 lanes)
+    if (Math.random() < 0.45){
+      const dir = Math.random() < 0.5 ? -1 : 1;
+      const next = lane + dir;
+      if (next >= -1 && next <= 1) lane = next;
+    }
+    tiles.push({ index: last.index + 1, lane, hit:false });
+  }
+
+  // ---------- Input ----------
+  function moveLeft(){
+    if (state !== 'playing') return;
+    ball.targetLane = Math.max(-1, ball.targetLane - 1);
+  }
+  function moveRight(){
+    if (state !== 'playing') return;
+    ball.targetLane = Math.min(1, ball.targetLane + 1);
+  }
+
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') moveLeft();
+    if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') moveRight();
+  });
+
+  document.getElementById('zoneLeft').addEventListener('pointerdown', (e) => { ensureAudio(); moveLeft(); });
+  document.getElementById('zoneRight').addEventListener('pointerdown', (e) => { ensureAudio(); moveRight(); });
+
+  document.getElementById('arrowLeft').addEventListener('pointerdown', (e) => { e.stopPropagation(); ensureAudio(); moveLeft(); });
+  document.getElementById('arrowRight').addEventListener('pointerdown', (e) => { e.stopPropagation(); ensureAudio(); moveRight(); });
+
+  document.getElementById('startBtn').addEventListener('click', () => {
+    ensureAudio();
+    startGame();
+  });
+  document.getElementById('retryBtn').addEventListener('click', () => {
+    ensureAudio();
+    startGame();
+  });
+
+  function startGame(){
+    resetGame();
+    state = 'playing';
+    document.getElementById('startScreen').classList.add('hidden');
+    document.getElementById('overScreen').classList.add('hidden');
+  }
+
+  function gameOver(){
+    state = 'gameover';
+    playFail();
+    shakeT = 20;
+    if (score > best){
+      best = score;
+      localStorage.setItem('tileHopBest', String(best));
+      document.getElementById('newBestTag').classList.remove('hidden');
+    } else {
+      document.getElementById('newBestTag').classList.add('hidden');
+    }
+    document.getElementById('best').textContent = 'أفضل نتيجة: ' + best;
+    document.getElementById('finalScore').textContent = String(score);
+    setTimeout(() => {
+      document.getElementById('overScreen').classList.remove('hidden');
+    }, 260);
+  }
+
+  // ---------- Perspective projection ----------
+  // We render tiles moving from a vanishing point at top-center toward the bottom of screen.
+  function project(laneOffset, zDist){
+    // zDist: 0 = at camera (bottom), larger = far away (top)
+    const t = zDist; // 0..1 typically but we allow >1 clipped
+    const vanishY = H * 0.32;
+    const baseY = H * 0.86;
+    const y = baseY - (baseY - vanishY) * easeInQuad(t);
+    const scale = 1 - 0.86 * easeInQuad(t);
+    const widthAtT = TILE_WIDTH * scale;
+    const x = W/2 + laneOffset * widthAtT * 1.05;
+    return { x, y, scale, widthAtT };
+  }
+  function easeInQuad(t){ return t*t; }
+
+  function laneToOffset(lane){
+    return lane; // lane already in [-1,0,1]
+  }
+
+  // ---------- Main loop ----------
+  let lastTime = performance.now();
+
+  function update(dt){
+    if (state !== 'playing') return;
+
+    // increase difficulty gradually
+    speed = PATH_SPEED_BASE + Math.min(score * 0.045, 7);
+
+    camZ += speed * dt * 0.06;
+
+    // smooth ball lane follow
+    ball.lane += (ball.targetLane - ball.lane) * Math.min(1, 0.18 * dt * 6);
+
+    // bounce physics (auto-hop)
+    ball.vy += GRAVITY * dt;
+    ball.y += ball.vy * dt;
+    if (ball.y >= 0){
+      ball.y = 0;
+      ball.vy = JUMP_VELOCITY * (0.55 + Math.min(speed/PATH_SPEED_BASE, 1.6)*0.25);
+      onLand();
+    }
+
+    // spawn new tiles as needed
+    while (tiles.length < 20) addTile();
+    // remove tiles behind camera
+    const behindIndex = Math.floor(camZ / (TILE_DEPTH/60));
+    if (tiles.length && tiles[0].index < behindIndex - 2){
+      tiles.shift();
+    }
+
+    if (shakeT > 0) shakeT -= dt;
+    if (flashT > 0) flashT -= dt;
+
+    hue = (260 + score * 2.2) % 360;
+  }
+
+  function onLand(){
+    // Determine which tile index the ball currently occupies
+    const currentIndex = Math.floor(camZ / (TILE_DEPTH/60));
+    const tile = tiles.find(t => t.index === currentIndex);
+    if (!tile){
+      gameOver();
+      return;
+    }
+    if (Math.round(ball.lane) !== tile.lane || Math.abs(ball.lane - tile.lane) > 0.5){
+      gameOver();
+      return;
+    }
+    if (!tile.hit){
+      tile.hit = true;
+      score++;
+      document.getElementById('score').textContent = String(score);
+      playBounce(300 + (score % 12) * 22);
+      flashT = 6;
+    }
+  }
+
+  function drawBackground(){
+    const c1 = `hsl(${hue}, 55%, 14%)`;
+    const c2 = `hsl(${(hue+40)%360}, 60%, 6%)`;
+    const grad = ctx.createLinearGradient(0,0,0,H);
+    grad.addColorStop(0, c1);
+    grad.addColorStop(1, c2);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0,0,W,H);
+
+    // soft glow circle near vanishing point
+    const glow = ctx.createRadialGradient(W/2, H*0.3, 10, W/2, H*0.3, W*0.55);
+    glow.addColorStop(0, `hsla(${(hue+60)%360}, 90%, 65%, 0.18)`);
+    glow.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0,0,W,H);
+  }
+
+  function drawTiles(){
+    const camOffset = camZ - Math.floor(camZ/(TILE_DEPTH/60))*(TILE_DEPTH/60);
+    const unit = TILE_DEPTH/60;
+
+    // draw far to near
+    for (let i = tiles.length - 1; i >= 0; i--){
+      const tile = tiles[i];
+      const rel = tile.index - camZ/unit; // >0 = ahead
+      if (rel < -1.5 || rel > 16) continue;
+      const zFar = mapRelToT(rel + 1);
+      const zNear = mapRelToT(rel);
+      if (zNear < -0.05) continue;
+
+      const pFar = project(laneToOffset(tile.lane), zFar);
+      const pNear = project(laneToOffset(tile.lane), zNear);
+
+      const topW = pFar.widthAtT;
+      const botW = pNear.widthAtT;
+
+      ctx.beginPath();
+      ctx.moveTo(pFar.x - topW/2, pFar.y);
+      ctx.lineTo(pFar.x + topW/2, pFar.y);
+      ctx.lineTo(pNear.x + botW/2, pNear.y);
+      ctx.lineTo(pNear.x - botW/2, pNear.y);
+      ctx.closePath();
+
+      const litness = tile.hit ? 0.95 : 0.8;
+      const tileHue = (hue + tile.index * 6) % 360;
+      ctx.fillStyle = `hsl(${tileHue}, 70%, ${tile.hit ? 60 : 42}%)`;
+      ctx.globalAlpha = Math.max(0, Math.min(1, (16-rel)/16 + 0.15));
+      ctx.fill();
+
+      ctx.lineWidth = Math.max(1, botW*0.012);
+      ctx.strokeStyle = `hsla(${tileHue}, 90%, 85%, 0.5)`;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  function mapRelToT(rel){
+    // rel in [0..16] roughly => map to projection t in [0..1], nearer = larger t is WRONG,
+    // we want rel=0 (current tile at camera) => t=1 (bottom/near), rel large => t=0 (far/top)
+    const maxRel = 16;
+    let t = 1 - (rel / maxRel);
+    return Math.max(0, Math.min(1, t));
+  }
+
+  function drawBall(){
+    const p = project(ball.lane, mapRelToT(0));
+    const bounceLift = -ball.y * 0.9;
+    const radius = 26 * p.scale + 10;
+
+    // shadow
+    ctx.beginPath();
+    ctx.ellipse(p.x, p.y + 4, radius*0.9, radius*0.32, 0, 0, Math.PI*2);
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.fill();
+
+    const ballY = p.y - radius*0.9 + bounceLift;
+
+    const ballGrad = ctx.createRadialGradient(p.x - radius*0.3, ballY - radius*0.3, radius*0.1, p.x, ballY, radius);
+    ballGrad.addColorStop(0, '#ffffff');
+    ballGrad.addColorStop(0.5, `hsl(${(hue+180)%360}, 90%, 70%)`);
+    ballGrad.addColorStop(1, `hsl(${(hue+180)%360}, 90%, 45%)`);
+
+    ctx.beginPath();
+    ctx.arc(p.x, ballY, radius, 0, Math.PI*2);
+    ctx.fillStyle = ballGrad;
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(255,255,255,0.6)';
+    ctx.stroke();
+  }
+
+  function drawFlash(){
+    if (flashT > 0){
+      ctx.fillStyle = `rgba(255,255,255,${flashT/6*0.12})`;
+      ctx.fillRect(0,0,W,H);
+    }
+  }
+
+  function render(){
+    ctx.save();
+    if (shakeT > 0){
+      const sx = (Math.random()-0.5) * shakeT * 1.2;
+      const sy = (Math.random()-0.5) * shakeT * 1.2;
+      ctx.translate(sx, sy);
+    }
+    drawBackground();
+    drawTiles();
+    drawBall();
+    drawFlash();
+    ctx.restore();
+  }
+
+  function loop(now){
+    const dt = Math.min(2.2, (now - lastTime) / 16.6667);
+    lastTime = now;
+    update(dt);
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  resetGame();
+  requestAnimationFrame(loop);
+})();
+</script>
+
+</body>
+</html>
